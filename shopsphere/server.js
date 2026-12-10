@@ -2,6 +2,7 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const PORT=Number(process.env.PORT||3001), HOST=process.env.HOST||'0.0.0.0';
+const clientIp=req=>(process.env.NODE_ENV==='production'||process.env.TRUST_PROXY_HOPS)?(String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||clientIp(req)):(clientIp(req));
 const LOCAL_ORIGINS=new Set(process.env.NODE_ENV==='production'?[]:JSON.parse(process.env.PORTFOLIO_LOCAL_ORIGINS||'[]'));
 const DATA=process.env.DATA_DIR||path.join(__dirname,'data');fs.mkdirSync(DATA,{recursive:true});
 const db=new DatabaseSync(path.join(DATA,'shopsphere.sqlite'));
@@ -72,10 +73,10 @@ async function api(req,res,url){const m=req.method,p=url.pathname,u=user(req);if
 if(m==='POST'&&p==='/api/images')return imageUpload(req,res,u);
 if(m==='GET'&&p==='/api/health')return reply(res,200,{ok:true});
 if(m==='GET'&&p==='/api/me')return reply(res,200,{user:u});
-if(m==='POST'&&p==='/api/auth/register'){if(!rate(req.socket.remoteAddress||''))error('Too many attempts',429);const b=await parseBody(req),name=clean(b.name,70),email=clean(b.email,150).toLowerCase(),pass=b.password,role=b.role==='seller'?'seller':b.role==='buyer'||b.role===undefined?'customer':null;if(!role)error('Choose Buyer or Seller');if(name.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof pass!=='string'||pass.length<10||pass.length>128)error('Provide a name, valid email, and password of at least 10 characters');if(db.prepare('SELECT id FROM users WHERE email=?').get(email))error('Email already registered',409);const id=Number(db.prepare('INSERT INTO users(name,email,password,role) VALUES(?,?,?,?)').run(name,email,hash(pass),role).lastInsertRowid);newSession(res,id);return reply(res,201,{user:{id,name,email,role}})}
-if(m==='POST'&&p==='/api/auth/login'){if(!rate(req.socket.remoteAddress||''))error('Too many attempts',429);const b=await parseBody(req),email=clean(b.email,150).toLowerCase(),row=db.prepare('SELECT * FROM users WHERE email=?').get(email);if(!row||typeof b.password!=='string'||!verify(b.password,row.password))error('Invalid email or password',401);newSession(res,row.id);return reply(res,200,{user:{id:row.id,name:row.name,email:row.email,role:row.role}})}
+if(m==='POST'&&p==='/api/auth/register'){if(!rate(clientIp(req)))error('Too many attempts',429);const b=await parseBody(req),name=clean(b.name,70),email=clean(b.email,150).toLowerCase(),pass=b.password,role=b.role==='seller'?'seller':b.role==='buyer'||b.role===undefined?'customer':null;if(!role)error('Choose Buyer or Seller');if(name.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof pass!=='string'||pass.length<10||pass.length>128)error('Provide a name, valid email, and password of at least 10 characters');if(db.prepare('SELECT id FROM users WHERE email=?').get(email))error('Email already registered',409);const id=Number(db.prepare('INSERT INTO users(name,email,password,role) VALUES(?,?,?,?)').run(name,email,hash(pass),role).lastInsertRowid);newSession(res,id);return reply(res,201,{user:{id,name,email,role}})}
+if(m==='POST'&&p==='/api/auth/login'){if(!rate(clientIp(req)))error('Too many attempts',429);const b=await parseBody(req),email=clean(b.email,150).toLowerCase(),row=db.prepare('SELECT * FROM users WHERE email=?').get(email);if(!row||typeof b.password!=='string'||!verify(b.password,row.password))error('Invalid email or password',401);newSession(res,row.id);return reply(res,200,{user:{id:row.id,name:row.name,email:row.email,role:row.role}})}
 if(m==='POST'&&p==='/api/auth/forgot-password'){
- if(!rate(req.socket.remoteAddress||''))error('Too many attempts',429);
+ if(!rate(clientIp(req)))error('Too many attempts',429);
  const b=await parseBody(req),email=clean(b.email,150).toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))error('Enter a valid email address');
  const message='If an account exists for that email, a password reset link has been sent.';
@@ -95,7 +96,7 @@ if(m==='POST'&&p==='/api/auth/forgot-password'){
  return reply(res,200,{message});
 }
 if(m==='POST'&&p==='/api/auth/reset-password'){
- if(!rate(req.socket.remoteAddress||''))error('Too many attempts',429);
+ if(!rate(clientIp(req)))error('Too many attempts',429);
  const b=await parseBody(req),token=typeof b.token==='string'?b.token:'',password=b.password;
  if(!/^[a-f0-9]{64}$/.test(token)||typeof password!=='string'||password.length<10||password.length>128)error('Invalid reset link or password');
  const tokenHash=crypto.createHash('sha256').update(token).digest('hex');

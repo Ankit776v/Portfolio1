@@ -17,7 +17,7 @@ module.exports = function installTmdbProxy(app, { fetchRemote = require('./tmdb-
       }
       params.set('include_adult','false');
       const cacheKey = `${resource}?${params}`, cached = cache.get(cacheKey);
-      if (cached && cached.until > Date.now()) return res.json(cached.data);
+      if (cached && cached.until > Date.now()) { res.set('Cache-Control', 'public, max-age=900'); return res.json(cached.data); }
       if (!pending.has(cacheKey)) {
         params.set('api_key',process.env.TMDB_API_KEY);
         pending.set(cacheKey, (async () => {
@@ -29,7 +29,7 @@ module.exports = function installTmdbProxy(app, { fetchRemote = require('./tmdb-
           return data;
         })());
       }
-      try { res.json(await pending.get(cacheKey)); } finally { pending.delete(cacheKey); }
+      try { const payload = await pending.get(cacheKey); res.set('Cache-Control', 'public, max-age=900'); res.json(payload); } finally { pending.delete(cacheKey); }
     } catch (error) { if (error.status) return res.status(error.status).json({ message: error.message }); next(error); }
   });
 };

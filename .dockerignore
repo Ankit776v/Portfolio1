@@ -6,10 +6,14 @@
 !**/.env.example
 **/dist
 **/*.sqlite*
+**/*.log
 **/data
 **/uploads
 **/product-images
+**/artifacts
 **/.agents
 **/.codex
 **/docs/screenshots
 **/docs/*.webm
+*.zip
+*.rar

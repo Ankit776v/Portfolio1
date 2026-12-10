@@ -32,6 +32,10 @@ function createApp({ database = defaultMongoose, env = process.env, logger = con
   app.use(cookieParser());
   installSecurity(app, { clientOrigin, allowedOrigins, logger });
   app.get("/api/health", (req,res) => res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({ status: mongoose.connection.readyState === 1 ? "ok" : "unavailable", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected" }));
+  app.use(["/api/auth", "/api/account", "/api/reviews"], (req, res, next) => {
+    if (mongoose.connection.readyState !== 1) return res.status(503).json({ message: "Database is not connected yet. Configure MONGODB_URI to enable accounts and reviews." });
+    next();
+  });
 
   const userSchema = new mongoose.Schema(
     {
@@ -313,9 +317,10 @@ function createApp({ database = defaultMongoose, env = process.env, logger = con
 
   app.use("/api", (req,res) => res.status(404).json({ message: "API route not found." }));
   // In production, Express serves the React build and API from the same port.
-  app.use(express.static(clientDistPath));
+  app.use("/assets", express.static(path.join(clientDistPath, "assets"), { maxAge: "1y", immutable: true }));
+  app.use(express.static(clientDistPath, { maxAge: env.NODE_ENV === "production" ? "1h" : 0 }));
   app.get("/{*splat}", (req, res) => {
-    res.sendFile(path.join(clientDistPath, "index.html"));
+    res.sendFile(path.join(__dirname, "../../index.html"));
   });
 
 

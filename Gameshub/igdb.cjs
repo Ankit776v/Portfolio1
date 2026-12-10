@@ -43,7 +43,7 @@ function createIGDB({ env = process.env, fetcher = fetch, pause = ms => new Prom
           cache.set(key, { data, until: Date.now() + 3600000 });
           return data;
         }
-      } finally { await pause(300); }
+      } finally { await pause(150); }
     });
     queue = task.catch(() => {});
     flights.set(key, task);
@@ -77,6 +77,20 @@ function createIGDB({ env = process.env, fetcher = fetch, pause = ms => new Prom
     const characters = await query('characters', `fields name,description; where games = (${matched.id}); limit 50;`);
     return { ...matched, summary: game?.summary || '', storyline: game?.storyline || '', characters: characters.map(c => ({ name: c.name, bio: c.description || '' })) };
   }
-  return { configured, search, match, detail };
+  async function characterImages(entry) {
+    const matched = (await match([entry]))[0].game;
+    if (!matched) return [];
+    const people = await query('characters', 'fields name,slug,akas,games,mug_shot.image_id,mug_shot.url,url; where games = (' + matched.id + '); limit 50;');
+    return people.map(person => {
+      const mugshot = person.mug_shot || {};
+      const imageUrl = mugshot.url || (mugshot.image_id ? `//images.igdb.com/igdb/image/upload/t_cover_big/${mugshot.image_id}.jpg` : null);
+      const candidate = typeof imageUrl === 'string' ? (imageUrl.startsWith('//') ? `https:${imageUrl}` : imageUrl) : '';
+      let image = null;
+      try { const parsed = new URL(candidate); if (parsed.protocol === 'https:' && parsed.hostname === 'images.igdb.com') image = parsed.href.replace('/t_thumb/', '/t_cover_big/'); } catch {}
+      return { name: person.name, aliases: person.akas || [], image,
+        url: /^[a-z0-9-]+$/.test(person.slug || '') ? `https://www.igdb.com/characters/${person.slug}` : person.url || 'https://www.igdb.com/' };
+    });
+  }
+  return { configured, search, match, detail, characterImages };
 }
 module.exports = { createIGDB };

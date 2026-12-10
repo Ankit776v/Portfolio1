@@ -1,12 +1,13 @@
 const BASE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const image = game => game.image?.startsWith('/gameshub/') ? BASE+game.image.slice('/gameshub'.length) : game.image || `${BASE}/images/library.svg`;
+const characterKey = name => String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export function mountProject(document) {
   const root = document.getElementById('app');
   root.addEventListener('load',event=>{if(event.target instanceof HTMLImageElement)event.target.classList.remove('gh-image-loading')},true);
   root.addEventListener('error',event=>{const img=event.target;if(!(img instanceof HTMLImageElement))return;img.classList.remove('gh-image-loading');if(!img.dataset.fallback){img.dataset.fallback='true';img.classList.add('gh-image-loading');img.src=`${BASE}/images/library.svg`}},true);
-  const state = { games: [], game: null, id: null, section: 'world', mode: 'spoiler-free', query: '', genre: 'All', franchise: 'All', platform: 'All', sort: 'year-asc', page: 1, communityBrowse: false, threads: [], loading: false, error: '', dialog: false, replyTo: null };
+  const state = { games: [], game: null, id: null, character: null, section: 'world', mode: 'spoiler-free', query: '', genre: 'All', franchise: 'All', platform: 'All', sort: 'year-asc', page: 1, communityBrowse: false, threads: [], loading: false, error: '', dialog: false, replyTo: null };
   let featuredId = 'portal-2';
   let igdbEnabled = false, rawgEnabled = false, enrichmentTimer;
   const prefKey='gameshub-preferences-v2';
@@ -28,7 +29,25 @@ export function mountProject(document) {
     relations=results[1].status==='fulfilled'?results[1].value.links:[];
     render();
   }
-  const covers = new Map(), requested = new Set();
+  const coverStoreKey = 'gameshub:covers:v1';
+  const covers = new Map(), requested = new Set(), characterArtCache = new Map(), characterArtRequests = new Map();
+  try {
+    const saved = JSON.parse(localStorage.getItem(coverStoreKey) || '{}');
+    const now = Date.now();
+    for (const [k, v] of Object.entries(saved)) {
+      if (v && v.until > now && (v.thumb || v.image)) { covers.set(k, v); requested.add(k); }
+    }
+  } catch {}
+  function persistCovers() {
+    try {
+      const payload = {};
+      const until = Date.now() + 86400000;
+      for (const [k, v] of covers.entries()) {
+        if (v && (v.thumb || v.image)) payload[k] = { image: v.image || null, thumb: v.thumb || null, url: v.url || null, until: v.until || until };
+      }
+      localStorage.setItem(coverStoreKey, JSON.stringify(payload));
+    } catch {}
+  }
   let sequence = 0, discussionSequence = 0, returnFocus = null;
   async function api(url, options = {}) {
     const response = await fetch(BASE + '/api' + url, { ...options, headers: { 'Content-Type':'application/json', ...options.headers } });
@@ -38,8 +57,9 @@ export function mountProject(document) {
   }
   const button = (action, label, extra = '', className = '') => `<button type="button" data-action="${action}" ${extra} class="${className}">${label}</button>`;
   const nav = () => `<header class="gh-nav"><a class="gh-brand" href="${BASE}/#" data-action="library"><span class="gh-brand-icon">&#9672;</span>GAMES<span>HUB</span><i> / DISCOVER GAMES</i></a><nav aria-label="Gameshub navigation">${button('library','Discover','',!state.id?'is-current':'')}${button('community','Community') }${button('low-data',preferences.lowData?'Full visuals':'Data saver')}<span class="gh-nav-tag"><b></b> YOUR NEXT ADVENTURE</span></nav></header>`;
-  function navigate(id, section = 'world') {
-    history.pushState(null, '', `${BASE || ''}/#${id ? new URLSearchParams({ game: id, section }) : ''}`);
+  function navigate(id, section = 'world', character = null) {
+    const params = id ? new URLSearchParams({ game: id, section, ...(character ? { character } : {}) }) : null;
+    history.pushState(null, '', `${BASE || ''}/#${params || ''}`);
     route();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
@@ -52,22 +72,43 @@ export function mountProject(document) {
     const filtered=filteredGames();
     state.page=Math.min(state.page,Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)));
     const games=filtered.slice((state.page-1)*PAGE_SIZE,state.page*PAGE_SIZE);
-    return games.length?games.map(game=>`<a class="gh-game-card" href="${BASE}/#game=${game.id}" data-action="game" data-id="${game.id}" style="--game-accent:${game.accent}"><div class="gh-card-art"><img class="gh-image-loading" src="${esc(covers.get(game.id)?.image || image(game))}" alt="${esc(game.title)} artwork" loading="lazy"><span class="gh-card-number">${esc(game.franchise)} / ${game.status==='Upcoming'?'UPCOMING':esc(game.year||'UNDATED')}</span><span class="gh-card-open" aria-hidden="true">&#8599;</span></div><div class="gh-card-info"><div class="gh-card-meta">${esc(game.year||'Year not listed')} <span>${esc(game.genre)}</span>${game.hasDossier?'<span class="gh-guide-tag">STORY GUIDE</span>':''}</div><h3>${esc(game.title)}</h3><p>${esc(game.tagline)}</p><div class="gh-platform-tags">${game.platforms.slice(0,2).map(platform=>`<span>${esc(platform)}</span>`).join('')}${game.platforms.length>2?`<span>+${game.platforms.length-2} platforms</span>`:''}</div><div class="gh-card-bottom"><span>${game.hasDossier?`${game.characters} character profiles`:'Library entry'}</span><span>Explore game &#8594;</span></div></div></a>`).join(''):'<div class="gh-empty"><h3>No games found</h3><p>Try another title, franchise, platform, or genre.</p></div>';
+    return games.length?games.map(game=>`<a class="gh-game-card" href="${BASE}/#game=${game.id}" data-action="game" data-id="${game.id}" style="--game-accent:${game.accent}"><div class="gh-card-art"><img class="gh-image-loading" src="${esc(covers.get(game.id)?.thumb || covers.get(game.id)?.image || image(game))}" alt="${esc(game.title)} artwork" loading="lazy" decoding="async"><span class="gh-card-number">${esc(game.franchise)} / ${game.status==='Upcoming'?'UPCOMING':esc(game.year||'UNDATED')}</span><span class="gh-card-open" aria-hidden="true">&#8599;</span></div><div class="gh-card-info"><div class="gh-card-meta">${esc(game.year||'Year not listed')} <span>${esc(game.genre)}</span>${game.hasDossier?'<span class="gh-guide-tag">STORY GUIDE</span>':''}</div><h3>${esc(game.title)}</h3><p>${esc(game.tagline)}</p><div class="gh-platform-tags">${game.platforms.slice(0,2).map(platform=>`<span>${esc(platform)}</span>`).join('')}${game.platforms.length>2?`<span>+${game.platforms.length-2} platforms</span>`:''}</div><div class="gh-card-bottom"><span>${game.characters?`${game.characters} character profiles`:game.hasDossier?'Story guide':'Library entry'}</span><span>Explore game &#8594;</span></div></div></a>`).join(''):'<div class="gh-empty"><h3>No games found</h3><p>Try another title, franchise, platform, or genre.</p></div>';
   }
   function pagination(){const total=filteredGames().length,pages=Math.max(1,Math.ceil(total/PAGE_SIZE));return `<span id="libraryResultCount" role="status">${total} game${total===1?'':'s'}${total?` / showing ${(state.page-1)*PAGE_SIZE+1} to ${Math.min(state.page*PAGE_SIZE,total)}`:''}</span><div>${button('page','&#8592; Previous',`data-page="${state.page-1}" ${state.page===1?'disabled':''}`)}<span>Page ${state.page} of ${pages}</span>${button('page','Next &#8594;',`data-page="${state.page+1}" ${state.page>=pages?'disabled':''}`)}</div>`}
   function updateLibrary(){document.querySelector('#libraryGrid').innerHTML=cards();document.querySelector('#libraryPagination').innerHTML=pagination();scheduleCovers()}
+  function applyVisibleCovers(){
+    for(const card of root.querySelectorAll('.gh-game-card,.gh-feature,.gh-spotlight')){
+      const cover=covers.get(card.dataset.id);
+      const nextSrc=card.classList.contains('gh-game-card')?(cover?.thumb||cover?.image):(cover?.image||cover?.thumb);
+      if(nextSrc){
+        const img=card.querySelector('img');
+        if(img && img.src !== nextSrc){img.dataset.fallback='';img.classList.add('gh-image-loading');img.src=nextSrc}
+      }
+    }
+  }
   function scheduleCovers(){
     clearTimeout(enrichmentTimer);
     if(!rawgEnabled || state.id || preferences.lowData)return;
     enrichmentTimer=setTimeout(async()=>{
       const visible=filteredGames().slice((state.page-1)*PAGE_SIZE,state.page*PAGE_SIZE);const featured=state.games.find(g=>g.id===featuredId);const entries=[...new Map([featured,...visible].filter(Boolean).map(g=>[g.id,g])).values()].filter(g=>!requested.has(g.id)).slice(0,18);
-      if(!entries.length)return;
+      if(!entries.length){applyVisibleCovers();return}
       entries.forEach(g=>requested.add(g.id));
-      try{const data=await api('/rawg/library?ids='+encodeURIComponent(entries.map(g=>g.id).join(',')));let matched=0;for(const match of data.matches){if(match.game){covers.set(match.localId,match.game);if(match.game.image)matched++}if(match.unavailable)requested.delete(match.localId)}
-        for(const card of root.querySelectorAll('.gh-game-card,.gh-feature,.gh-spotlight')){const cover=covers.get(card.dataset.id);if(cover?.image){const img=card.querySelector('img');img.dataset.fallback='';img.classList.add('gh-image-loading');img.src=cover.image}}
-        const status=root.querySelector('#rawgStatus');if(status)status.textContent=matched?`RAWG returned artwork for ${matched} game${matched===1?'':'s'}.`:'RAWG responded, but found no unambiguous artwork matches for these titles.';
-      }catch(error){entries.forEach(g=>requested.delete(g.id));const status=root.querySelector('#rawgStatus');if(status)status.textContent=`Could not load RAWG artwork: ${error.message}`}
-    },350);
+      const chunks=[];for(let i=0;i<entries.length;i+=4)chunks.push(entries.slice(i,i+4));
+      let matched=0, failed=null;
+      await Promise.all(chunks.map(async chunk=>{
+        try{
+          const data=await api('/rawg/library?ids='+encodeURIComponent(chunk.map(g=>g.id).join(',')));
+          for(const match of data.matches){
+            if(match.game){covers.set(match.localId,{...match.game,until:Date.now()+86400000});if(match.game.image||match.game.thumb)matched++}
+            if(match.unavailable)requested.delete(match.localId);
+          }
+          applyVisibleCovers();
+          persistCovers();
+        }catch(error){chunk.forEach(g=>requested.delete(g.id));failed=error}
+      }));
+      const status=root.querySelector('#rawgStatus');
+      if(status)status.textContent=matched?`RAWG returned artwork for ${matched} game${matched===1?'':'s'}.`:failed?`Could not load RAWG artwork: ${failed.message}`:'RAWG responded, but found no unambiguous artwork matches for these titles.';
+    },50);
   }
   function mediaPanel(){
     if(!rawgEnabled)return '';
@@ -107,11 +148,25 @@ export function mountProject(document) {
   }
   function characters(game) {
     if(!game.characters.length)return '<div class="gh-empty"><h3>Character profiles are not written yet.</h3><p>This game is listed with its platforms. Add character biographies to its dossier to expand this section.</p></div>';
-    return `<div class="gh-article-heading"><div class="gh-kicker">THE PEOPLE BEHIND THE STORY</div><h2>Meet the cast.</h2><p>${state.mode==='spoiler-free'?'Introductions only. Character revelations stay in deep-dive mode.':'Full profiles, including character revelations and fates.'} This dossier covers ${game.characters.length} notable characters and entities.</p></div><div class="gh-character-grid">${game.characters.map((character,index)=>`<article class="gh-character"><span class="gh-character-avatar" aria-hidden="true">${esc(character.name.split(' ').map(n=>n[0]).slice(0,2).join(''))}</span><span class="gh-character-number">${String(index+1).padStart(2,'0')}</span><h3>${esc(character.name)}</h3><span class="gh-character-role">${esc(character.role)}</span><p>${esc(character.bio)}</p></article>`).join('')}</div>`;
+    return `<div class="gh-article-heading"><div class="gh-kicker">THE PEOPLE BEHIND THE STORY</div><h2>Meet the cast.</h2><p>${state.mode==='spoiler-free'?'Introductions only. Character revelations stay in deep-dive mode.':'Full profiles, including character revelations and fates.'} This dossier covers ${game.characters.length} notable characters and entities.</p></div><div class="gh-character-grid">${game.characters.map((character,index)=>`<article class="gh-character"><a class="gh-character-open" href="${BASE}/#${new URLSearchParams({game:game.id,section:'characters',character:characterKey(character.name)})}" data-action="character" data-character="${esc(characterKey(character.name))}" aria-label="Open ${esc(character.name)} character page">${character.image?`<img class="gh-character-image" src="${esc(character.image)}" alt="Portrait of ${esc(character.name)}" loading="lazy">`:`<span class="gh-character-avatar" aria-hidden="true">${esc(character.name.split(' ').map(n=>n[0]).slice(0,2).join(''))}</span>`}<span class="gh-character-number">${String(index+1).padStart(2,'0')}</span><h3>${esc(character.name)}</h3></a><span class="gh-character-role">${esc(character.role)}</span><p>${esc(character.bio)}</p><button type="button" class="gh-text-button" data-action="character" data-character="${esc(characterKey(character.name))}">Open character page &#8599;</button></article>`).join('')}</div>`;
+  }
+  function characterPage(game) {
+    const character=game.characters.find(person=>characterKey(person.name)===state.character);
+    if(!character)return `<div class="gh-empty"><h2>Character not found</h2><p>This character is not in the cast list for ${esc(game.title)}.</p>${button('section','Back to characters','data-section="characters"','gh-primary')}</div>`;
+    const portrait=character.image?`<img class="gh-character-portrait" src="${esc(character.image)}" alt="Portrait of ${esc(character.name)}">`:`<div class="gh-character-portrait gh-character-placeholder" aria-hidden="true">${esc(character.name.split(' ').map(n=>n[0]).slice(0,2).join(''))}</div>`;
+    return `<article class="gh-character-page"><button type="button" class="gh-back gh-character-back" data-action="section" data-section="characters">&#8592; Back to ${esc(game.title)} characters</button><div class="gh-character-profile">${portrait}<div><div class="gh-kicker">${esc(game.title)} / CHARACTER PROFILE</div><h2>${esc(character.name)}</h2><span class="gh-character-role">${esc(character.role)}</span><p>${esc(character.bio)}</p>${character.imageSource?`<small class="gh-character-image-credit">Image: ${esc(character.imageSource)}${character.imageSourceUrl?` · <a href="${esc(character.imageSourceUrl)}" target="_blank" rel="noopener noreferrer">Source &#8599;</a>`:''}</small>`:''}</div></div></article>`;
   }
   function story(game) {
-    if(!game.hasDossier)return '<div class="gh-empty"><h3>The story guide is not written yet.</h3><p>This is a library entry. Its name, platforms, and discussions are available; a full story can be added separately.</p></div>';
-    if (state.mode!=='deep-dive') return `<div class="gh-locked"><span aria-hidden="true">&#9672;</span><div class="gh-kicker">THE STORY IS YOURS TO DISCOVER</div><h2>Some things are better<br>experienced first.</h2><p>The full story includes major twists, character fates, and the ending. Switch modes only when you are ready.</p>${button('deep','Enter deep dive &#8599;','','gh-primary')}</div>`;
+    const safeStory=String(game.spoilerfreestory||'').trim();
+    const fullStory=String(game.spoilerstory||'').trim();
+    const storyParagraphs=text=>text.split(/\r?\n+/).map(paragraph=>paragraph.trim()).filter(Boolean).map(paragraph=>`<p>${esc(paragraph)}</p>`).join('');
+    if (state.mode!=='deep-dive') {
+      if(safeStory)return `<div class="gh-article-heading"><div class="gh-kicker">SPOILER-FREE STORY</div><h2>Before the adventure begins.</h2><p>A spoiler-free introduction to ${esc(game.title)}.</p></div><div class="gh-story-copy">${storyParagraphs(safeStory)}</div>`;
+      if(!game.hasDossier&&!game.hasDeepStory)return '<div class="gh-empty"><h3>The story guide is not written yet.</h3><p>This is a library entry. Its name, platforms, and discussions are available; a full story can be added separately.</p></div>';
+      return `<div class="gh-locked"><span aria-hidden="true">&#9672;</span><div class="gh-kicker">THE STORY IS YOURS TO DISCOVER</div><h2>Some things are better<br>experienced first.</h2><p>The full story includes major twists, character fates, and the ending. Switch modes only when you are ready.</p>${button('deep','Enter deep dive &#8599;','','gh-primary')}</div>`;
+    }
+    if(fullStory)return `<div class="gh-article-heading"><div class="gh-kicker gh-deep-label">FULL STORY / SPOILERS AHEAD</div><h2>The complete story of ${esc(game.title)}.</h2><p>This deep-dive account includes major plot events and reveals.</p></div><div class="gh-story-copy">${storyParagraphs(fullStory)}</div>`;
+    if(!game.hasDossier)return '<div class="gh-empty"><h3>The deep-dive story is not written yet.</h3><p>This game does not have a full story guide yet.</p></div>';
     return `<div class="gh-article-heading"><div class="gh-kicker gh-deep-label">FULL STORY / SPOILERS AHEAD</div><h2>From the beginning.<br>Through the ending.</h2><p>An original, condensed account of the complete main campaign. This is a story summary, not a walkthrough or transcript.</p></div><div class="gh-story-layout"><nav aria-label="Story chapters">${game.story.map(([title],i)=>`<a href="#chapter-${i}" data-action="chapter" data-index="${i}"><span>${String(i+1).padStart(2,'0')}</span>${esc(title)}</a>`).join('')}</nav><div>${game.story.map(([title,text],i)=>`<article id="chapter-${i}" class="gh-chapter"><span class="gh-kicker">CHAPTER ${String(i+1).padStart(2,'0')}</span><h3>${esc(title)}</h3><p>${esc(text)}</p></article>`).join('')}</div></div>`;
   }
   function missionView(){
@@ -143,17 +198,27 @@ export function mountProject(document) {
   function dossier() {
     const game=state.game;
     if (!game) return `<main class="gh-dossier"><p role="status">${state.error?esc(state.error):'Opening the archive...'}</p>${state.error?button('retry','Try again','','gh-primary'):''}</main>`;
-    const content=state.section==='history'?renderHistory(game):state.section==='characters'?characters(game):state.section==='story'?story(game):state.section==='missions'?missionView():state.section==='connections'?connectionsView(game):state.section==='discussion'?discussion():`<div class="gh-world"><div><div class="gh-kicker">NO TWISTS. JUST YOUR BEARINGS.</div><h2>${game.hasDossier?`Welcome to ${game.id==='half-life-2'?'City 17':'Aperture'}.`:'Game overview.'}</h2><p>${esc(game.setting)}</p><div class="gh-world-actions">${button('section','Meet the characters &#8599;','data-section="characters"','gh-primary')}${button('section','Explore the history','data-section="history"','gh-secondary')}</div></div><aside><span class="gh-kicker">DOSSIER NOTES</span><dl><div><dt>Developer</dt><dd>${esc(game.developer)}</dd></div><div><dt>First released</dt><dd>${esc(game.release)}</dd></div><div><dt>Genre</dt><dd>${esc(game.genre)}</dd></div><div><dt>Franchise</dt><dd>${esc(game.franchise)}</dd></div><div><dt>Status</dt><dd>${esc(game.status)}</dd></div><div><dt>Platforms</dt><dd class="gh-platform-list">${game.platforms.map(platform=>`<span>${esc(platform)}</span>`).join('')}</dd></div><div><dt>Story cast covered</dt><dd>${game.hasDossier?`${game.characters.length} profiles`:'Not written yet'}</dd></div></dl><p>${game.hasDossier?'Choose a character, trace the history, or join the discussion. Story reveals are kept behind deep-dive mode.':'Browse the platforms and join the discussion. A written history, story, and character guide can be added separately.'}</p></aside></div>`;
+    const content=state.character?characterPage(game):state.section==='history'?renderHistory(game):state.section==='characters'?characters(game):state.section==='story'?story(game):state.section==='missions'?missionView():state.section==='connections'?connectionsView(game):state.section==='discussion'?discussion():`<div class="gh-world"><div><div class="gh-kicker">NO TWISTS. JUST YOUR BEARINGS.</div><h2>${game.hasDossier?`Welcome to ${game.id==='half-life-2'?'City 17':'Aperture'}.`:'Game overview.'}</h2><p>${esc(game.setting)}</p><div class="gh-world-actions">${button('section','Meet the characters &#8599;','data-section="characters"','gh-primary')}${button('section','Explore the history','data-section="history"','gh-secondary')}</div></div><aside><span class="gh-kicker">DOSSIER NOTES</span><dl><div><dt>Developer</dt><dd>${esc(game.developer)}</dd></div><div><dt>First released</dt><dd>${esc(game.release)}</dd></div><div><dt>Genre</dt><dd>${esc(game.genre)}</dd></div><div><dt>Franchise</dt><dd>${esc(game.franchise)}</dd></div><div><dt>Status</dt><dd>${esc(game.status)}</dd></div><div><dt>Platforms</dt><dd class="gh-platform-list">${game.platforms.map(platform=>`<span>${esc(platform)}</span>`).join('')}</dd></div><div><dt>Story cast covered</dt><dd>${game.characters.length?`${game.characters.length} profiles`:'Not written yet'}</dd></div><div><dt>Featuring</dt><dd>${game.characters.map(character=>esc(character.name)).join(', ')||'No character names added yet'}</dd></div></dl><p>${game.hasDossier||game.characters.length?'Choose a character, trace the history, or join the discussion. Story reveals are kept behind deep-dive mode.':'Browse the platforms and join the discussion. A written history, story, and character guide can be added separately.'}</p></aside></div>`;
     return `<main class="gh-dossier"><a class="gh-back" href="${BASE}/#" data-action="library">&#8592; Back to the library</a><section class="gh-game-banner" style="--game-accent:${game.accent}"><img src="${esc(state.game?.media?.image || covers.get(game.id)?.image || image(game))}" alt=""><div><span class="gh-kicker">${esc(game.developer)} / ${game.year} / ${esc(game.genre)}</span><h1>${esc(game.title)}</h1><p>${esc(game.tone)}</p></div></section><div class="gh-modebar"><div><span class="gh-reading-light ${state.mode==='deep-dive'?'is-deep':''}"></span><strong>${state.mode==='spoiler-free'?'You are in spoiler-free territory.':'Deep dive is on. Full story spoilers are visible.'}</strong></div><div role="group" aria-label="Reading mode">${button('safe','&#9671; Spoiler-free',`aria-pressed="${state.mode==='spoiler-free'}"`,state.mode==='spoiler-free'?'is-selected':'')}${button('deep','&#9662; Deep dive',`aria-pressed="${state.mode==='deep-dive'}"`,state.mode==='deep-dive'?'is-selected is-deep':'')}</div></div>${readerTools(game)}${tabs()}<section class="gh-dossier-content" aria-live="polite">${content}<div id="rawgMedia">${mediaPanel()}</div><div id="igdbDetails">${igdbPanel()}</div></section><div class="gh-sources"><span>READ FURTHER</span>${game.sources.map(source=>`<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.label)} &#8599;</a>`).join('')}</div>${correctionForm()}</main>`;
   }
   function render() {
+    const selectedCharacter=state.game?.characters.find(character=>characterKey(character.name)===state.character);
+    document.title=state.game?`${selectedCharacter?.name||state.game.title} | Gameshub`:'Gameshub';
     root.innerHTML=nav()+(state.id?dossier():state.games.length?library():`<main class="gh-loading"><h1>Opening the archive...</h1><p role="status">${esc(state.error||'Loading game dossiers')}</p>${state.error?button('retry-library','Try again','','gh-primary'):''}</main>`)+`<footer class="gh-footer"><span class="gh-brand">&#9672; GAMES<span>HUB</span></span><p>An independent fan archive. Original summaries; game names and artwork belong to their respective owners. <a href="https://rawg.io/" target="_blank" rel="noopener noreferrer">Game images: RAWG</a>. Game details: IGDB.</p><span>STAY CURIOUS. PLAY FIRST.</span></footer>`;
     if(!state.id&&root.querySelector('#libraryGrid')){const status=document.createElement('p');status.className='gh-library-note';status.id='rawgStatus';status.setAttribute('role','status');status.textContent=preferences.lowData?'Data saver is on; external game images are paused.':rawgEnabled?'Loading game artwork from RAWG…':'RAWG images are not configured on this server.';root.querySelector('#libraryGrid').before(status)}
     scheduleCovers();
   }
   async function loadGame(id, mode) {
     const token=++sequence;state.game=null;state.error='';state.threads=[];state.replyTo=null;missions=[];relations=[];render();
-    try{const game=await api(`/games/${encodeURIComponent(id)}?mode=${mode}`);if(token!==sequence)return;state.game=game;render();refreshExtras(id,mode);if(igdbEnabled)loadIGDB(id,mode,token);if(rawgEnabled&&!preferences.lowData)loadMedia(id,token);if(state.section==='discussion')loadDiscussion()}catch(error){if(token===sequence){state.error=error.message;render()}}
+    try{const game=await api(`/games/${encodeURIComponent(id)}?mode=${mode}`);if(token!==sequence)return;state.game=game;render();refreshExtras(id,mode);if(igdbEnabled)loadIGDB(id,mode,token);if(rawgEnabled&&!preferences.lowData)loadMedia(id,token);loadCharacterArt(id,token);if(state.section==='discussion')loadDiscussion()}catch(error){if(token===sequence){state.error=error.message;render()}}
+  }
+  async function loadCharacterArt(id,token){
+    const cacheKey=`${id}:${preferences.lowData?'local':'providers'}`;
+    const apply=characters=>{if(token!==sequence||state.id!==id||!state.game)return;const art=new Map(characters.map(character=>[characterKey(character.name),character]));state.game.characters=state.game.characters.map(character=>({...character,...art.get(characterKey(character.name))}));render()};
+    if(characterArtCache.has(cacheKey)){apply(characterArtCache.get(cacheKey));return}
+    let request=characterArtRequests.get(cacheKey);
+    if(!request){request=api(`/games/${encodeURIComponent(id)}/character-art?providers=${preferences.lowData?'0':'1'}`).then(data=>data.characters).finally(()=>characterArtRequests.delete(cacheKey));characterArtRequests.set(cacheKey,request)}
+    try{const characters=await request;characterArtCache.set(cacheKey,characters);apply(characters)}catch{}
   }
   async function loadIGDB(id,mode,token){
     try{const data=await api('/games/'+encodeURIComponent(id)+'/igdb?mode='+mode);if(token!==sequence)return;state.game.igdb=data.game;if(!data.game)state.game.igdbError='No unambiguous IGDB match. Add an igdbId in mlist.jsx to link this entry.';
@@ -165,7 +230,7 @@ export function mountProject(document) {
     try{const data=await api(`/games/${state.id}/discussions?mode=${state.mode}`);if(token!==discussionSequence||scope!==`${state.id}:${state.mode}`)return;state.threads=data.threads;if(state.section==='discussion'){const container=document.querySelector('#discussionThreads');if(container)container.innerHTML=data.threads.length?data.threads.map(t=>threadMarkup(t)).join(''):'<div class="gh-empty"><h3>Be the first to start a conversation.</h3><p>Share a question or a perspective on this game.</p></div>'}}catch(error){const container=document.querySelector('#discussionThreads');if(container)container.textContent=error.message}
   }
   function route() {
-    const params=new URLSearchParams(location.hash.slice(1));const id=params.get('game');const section=params.get('section')||'world';
+    const params=new URLSearchParams(location.hash.slice(1));const id=params.get('game');const section=params.get('section')||'world';state.character=params.get('character');
     state.section=['world','history','characters','story','missions','connections','discussion'].includes(section)?section:'world';
     if(id!==state.id){state.id=id;state.mode='spoiler-free';state.game=null;state.threads=[];sequence++;closeDialog();if(id)loadGame(id,'spoiler-free');else render()}
     else{render();if(id&&state.section==='discussion'&&state.game)loadDiscussion()}
@@ -188,8 +253,9 @@ export function mountProject(document) {
     if(action==='page'){state.page=Number(target.dataset.page);updateLibrary();document.querySelector('#libraryGrid').scrollIntoView({block:'start',behavior:'auto'})}
     if(action==='reset-filters'){state.query='';state.platform='All';state.franchise='All';state.genre='All';state.page=1;render()}
     if(action==='section')navigate(state.id,target.dataset.section);
+    if(action==='character')navigate(state.id,'characters',target.dataset.character);
     if(action==='other-game')navigate(target.dataset.id,'world');
-    if(action==='low-data'){preferences.lowData=!preferences.lowData;savePreferences();render()}
+    if(action==='low-data'){preferences.lowData=!preferences.lowData;savePreferences();render();if(state.id&&state.game)loadCharacterArt(state.id,sequence)}
     if(action==='bookmark'&&reader){const marked=myLibrary.bookmarks.includes(state.id);personal('/me/bookmarks/'+encodeURIComponent(state.id),{method:marked?'DELETE':'PUT'}).then(refreshPersonal).catch(e=>alert(e.message))}
     if(action==='resume'){const p=myLibrary.progress.find(p=>p.game_id===state.id);if(p){navigate(state.id,'story');if(state.mode!=='deep-dive')openDeep();else requestAnimationFrame(()=>document.getElementById('chapter-'+p.chapter_index)?.scrollIntoView())}}
     if(action==='narrate'){if(!('speechSynthesis' in window))return alert('Narration is not supported by this browser.');speechSynthesis.cancel();const content=document.querySelector('.gh-dossier-content');const utterance=new SpeechSynthesisUtterance(content?.innerText?.slice(0,20000)||'');utterance.lang=preferences.language==='hi'?'hi-IN':'en-US';speechSynthesis.speak(utterance)}

@@ -1,9 +1,15 @@
 node_modules/
 .npm-cache/
 .env
+.env.*
+!.env.example
+dist/
+**/dist/
 data/
 **/*.sqlite
 **/*.sqlite-shm
 **/*.sqlite-wal
+**/*.log
 **/uploads/
 **/product-images/
+Movieshub/artifacts/

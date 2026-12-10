@@ -11314,6 +11314,10 @@ const mList = [
         season: 4,
         seasonid: 4,
       },
+      {
+        season: 5,
+        seasonid: 5,
+      },
     ],
   },
   {
@@ -15561,7 +15565,31 @@ const mList = [
     categories: "movie",
   },
   {
+    title: "Yeh Prem Mol Liya (2026)",
+    categories: "movie",
+  },
+  {
+    title: "King of Salangpur (2026)",
+    categories: "movie",
+  },
+  {
+    title: "Between 2 Families (2026)",
+    categories: "movie",
+  },
+  {
+    title: "Maatrubhumi (2026)",
+    categories: "movie",
+  },
+  {
     title: "Eetha (2026)",
+    categories: "movie",
+  },
+  {
+    title: "Ganesh: Dust to Stardust (2026)",
+    categories: "movie",
+  },
+  {
+    title: "Pyaade (2026)",
     categories: "movie",
   },
   {
@@ -15584,7 +15612,21 @@ const mList = [
     id: 1145110,
   },
   {
+    title: "Jumanji: Open World (2026)",
+    categories: "movie",
+  },
+  {
     title: "Harry Potter (2026)",
+    categories: "series",
+    seasons: [
+      {
+        season: 1,
+        seasonid: 1
+      }
+    ]
+  },
+  {
+    title: "Vought Rising (2027)",
     categories: "series",
     seasons: [
       {

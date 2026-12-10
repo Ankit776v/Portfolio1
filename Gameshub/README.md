@@ -154,8 +154,14 @@ Populate `missions.json` with an object keyed by local game ID, each containing 
 
 ### RAWG images + IGDB details
 
-Add `RAWG_API_KEY` to the root `.env` (or `Gameshub/.env`), keeping the existing IGDB credentials. Restart the server. RAWG now supplies library/featured/banner images and an expandable gameplay screenshot gallery; IGDB supplies metadata, storylines and character descriptions. IGDB images are no longer requested. Local artwork remains the fallback when RAWG is unavailable or no unique match is found. Low-data mode skips external image lookups.
+Add `RAWG_API_KEY` to the root `.env` (or `Gameshub/.env`), keeping the existing IGDB credentials. Restart the server. RAWG now supplies library/featured/banner images and an expandable gameplay screenshot gallery; IGDB supplies metadata, storylines, character descriptions, and character mugshots. Local artwork remains the fallback when RAWG is unavailable or no unique match is found. Low-data mode skips external image lookups.
 
 RAWG title matching uses the title and first-release year. For ambiguous titles or editions, set a positive numeric `rawgId` in `mlist.jsx`; this is independent of `igdbId`. The server caches RAWG requests for 24 hours in memory, deduplicates requests, and bounds its queue. Gameplay galleries are collapsed by default because screenshots can contain visual spoilers. RAWG may only provide landscape artwork rather than a portrait poster for some games.
 
 Endpoints: `/api/rawg/status`, `/api/rawg/library?ids=local-id,...` (up to 18), and `/api/games/:id/media`. Prefix with `/gameshub` in the unified server. Responses contain only selected image URLs and public source links; API keys stay server-side. Pages display RAWG attribution links as required by the provider. API docs: https://rawg.io/apidocs and https://api.rawg.io/docs/.
+
+### Character profiles and images
+
+Each entry in `character.jsx` is matched to its `Game` title and appears in that game's Characters section. Selecting a character opens a dedicated profile page. IGDB character mugshots are used when a matching record exists; RAWG game artwork is shown as a labeled fallback because RAWG supplies game artwork and screenshots, not character portraits. Without a provider match, the page displays initials. The server keeps all API credentials private. Low-data mode skips external character image lookups.
+
+You can also add a portrait to `character-image/` using the character's name as the filename, for example `Tommy Vercetti.jpg`. Supported formats are JPG, PNG, WebP, GIF, and AVIF. A local filename match is preferred over provider artwork; aliases in `character.jsx` are also matched.

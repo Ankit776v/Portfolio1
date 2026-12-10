@@ -4,7 +4,7 @@ const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '../.env'), quiet: true });
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const igdb = require('./igdb.cjs').createIGDB();
-const rawg = require('./rawg.cjs').createRAWG();
+// rawg initialized below with SQLite cache
 const { DatabaseSync } = require('node:sqlite');
 const catalogue = require('./library.cjs').createLibrary();
 function applyMetadata(item, metadata) {
@@ -40,6 +40,22 @@ db.exec(`
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(reader_id,game_id));
  CREATE INDEX IF NOT EXISTS corrections_game ON correction_reports(game_id,status);
 `);
+db.exec(`
+ CREATE TABLE IF NOT EXISTS rawg_cache (
+ cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, expires_at INTEGER NOT NULL);
+`);
+const rawgStore = {
+  get(key) {
+    const row = db.prepare('SELECT payload, expires_at FROM rawg_cache WHERE cache_key = ?').get(key);
+    if (!row) return undefined;
+    if (row.expires_at <= Date.now()) { db.prepare('DELETE FROM rawg_cache WHERE cache_key = ?').run(key); return undefined; }
+    return JSON.parse(row.payload);
+  },
+  set(key, data, until) {
+    db.prepare('INSERT INTO rawg_cache(cache_key, payload, expires_at) VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET payload=excluded.payload, expires_at=excluded.expires_at').run(key, JSON.stringify(data), until);
+  },
+};
+const rawg = require('./rawg.cjs').createRAWG({ store: rawgStore });
 const readerPattern = /^[a-zA-Z0-9_-]{20,90}$/;
 function readerId(req,res,next){
  const id=req.get('X-Gameshub-Reader');
@@ -51,7 +67,10 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '12kb' }));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
-  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+  if (req.path.startsWith('/api/')) {
+    const cacheableMedia = req.method === 'GET' && (req.path === '/api/rawg/library' || /\/(?:media|character-art)$/.test(req.path));
+    res.set('Cache-Control', cacheableMedia ? 'public, max-age=3600' : 'no-store');
+  }
   next();
 });
 const modes = new Set(['spoiler-free', 'deep-dive']);
@@ -86,6 +105,36 @@ app.get('/api/rawg/library', upstream(async (req, res) => {
   res.json({ matches: await rawg.library(ids.map(id => catalogue.find(g => g.id === id))) });
 }));
 app.get('/api/games/:id/media', game, upstream(async (req, res) => res.json({ media: await rawg.detail(req.game) })));
+app.get('/api/games/:id/character-art', game, async (req, res) => {
+  const normalize = value => String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const characterImageDirectory = path.join(__dirname, 'character-image');
+  const localImages = fs.existsSync(characterImageDirectory)
+    ? fs.readdirSync(characterImageDirectory, { withFileTypes: true }).filter(file => file.isFile() && /\.(?:avif|gif|jpe?g|png|webp)$/i.test(file.name))
+    : [];
+  const localImageFor = character => {
+    const names = [character.name, ...(character.aliases || [])].map(normalize);
+    return localImages.find(file => names.includes(normalize(path.parse(file.name).name)));
+  };
+  const localMatches = req.game.characters.map(localImageFor);
+  const needsProviderImages = localMatches.some(image => !image);
+  const allowProviderImages = req.query.providers !== '0';
+  const [igdbResult, rawgResult] = await Promise.allSettled([
+    allowProviderImages && needsProviderImages && igdb.configured ? igdb.characterImages(req.game) : Promise.resolve([]),
+    allowProviderImages && needsProviderImages && rawg.configured ? rawg.match(req.game) : Promise.resolve(null),
+  ]);
+  const igdbPeople = igdbResult.status === 'fulfilled' ? igdbResult.value : [];
+  const rawgGame = rawgResult.status === 'fulfilled' ? rawgResult.value : null;
+  const characters = req.game.characters.map((character, index) => {
+    const names = [character.name, ...(character.aliases || [])].map(normalize);
+    const localImage = localMatches[index];
+    const match = igdbPeople.find(person => [person.name, ...(person.aliases || [])].some(name => names.includes(normalize(name))));
+    const localUrl = localImage ? `/gameshub/character-image/${encodeURIComponent(localImage.name)}` : null;
+    return { name: character.name, image: localUrl || match?.image || rawgGame?.image || null,
+      imageSource: localUrl ? 'Local character image' : match?.image ? 'IGDB character portrait' : rawgGame?.image ? 'RAWG game artwork' : null,
+      imageSourceUrl: localUrl || match?.url || rawgGame?.url || null };
+  });
+  res.json({ characters });
+});
 app.get('/api/igdb/search', upstream(async (req, res) => res.json({ games: await igdb.search(req.query.q) })));
 app.get('/api/igdb/library', upstream(async (req, res) => {
   const ids = typeof req.query.ids === 'string' ? [...new Set(req.query.ids.split(','))] : [];
@@ -106,8 +155,11 @@ app.get('/api/games/:id', game, mode, async (req, res) => {
   const deep = req.mode === 'deep-dive';
   res.json({ ...summary(item), mode: req.mode, release: item.release, tone: item.tone,
     setting: item.setting, history: item.history, timeline: item.timeline,
+    hasDeepStory: Boolean(item.spoilerstory || item.spoileredstory || item.story.length),
+    ...(!deep ? { spoilerfreestory: String(item.spoilerfreestory || '').trim() } : {}),
+    ...(deep ? { spoilerstory: String(item.spoilerstory || item.spoileredstory || '').trim() } : {}),
     characters: item.characters.map(character => ({ name: character.name, role: character.role,
-      bio: deep ? `${character.safe} ${character.deep}` : character.safe })),
+      bio: deep ? (character.completeDeep ? character.deep : `${character.safe} ${character.deep}`) : character.safe })),
     ...(deep ? { story: item.story } : {}),
     sources: item.sources.filter(source => deep || source[2] === 'safe').map(([label, url]) => ({ label, url })),
   });
@@ -185,6 +237,7 @@ app.post('/api/games/:id/discussions', game, (req, res) => {
   res.status(201).json({ id: Number(result.lastInsertRowid) });
 });
 app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));
+app.use('/character-image', express.static(path.join(__dirname, 'character-image'), { index: false, dotfiles: 'deny', maxAge: process.env.NODE_ENV === 'production' ? '7d' : 0 }));
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', dotfiles: 'deny' }));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);

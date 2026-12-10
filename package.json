@@ -10,7 +10,8 @@
     "start": "node server.js",
     "dev": "node scripts/dev.cjs",
     "build": "node scripts/build.cjs",
-    "test": "node --test tests/portfolio.test.cjs tests/igdb.test.cjs tests/rawg.test.cjs"
+    "test": "node --test tests/portfolio.test.cjs tests/igdb.test.cjs tests/rawg.test.cjs",
+    "render-build": "npm install --include=dev && npm run build"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

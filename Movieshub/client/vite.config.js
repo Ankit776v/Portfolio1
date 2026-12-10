@@ -8,7 +8,7 @@ export default defineConfig({
     manifest: true,
     rollupOptions: {
       preserveEntrySignatures: 'strict',
-      input: { main: 'index.html', portfolio: 'src/portfolio.jsx' },
+      input: { portfolio: 'src/portfolio.jsx' },
     },
   },
    server: {

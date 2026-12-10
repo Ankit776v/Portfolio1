@@ -1,11 +1,33 @@
 const entries = require('./mlist.jsx');
 const dossiers = require('./catalogue.json');
 const identities = require('./identities.json');
+const characterEntries = require('./character.jsx');
+
+const normalizeGameTitle = title => String(title || '').trim().toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ');
+const normalizeCharacter = character => ({
+  name: String(character.Title || '').trim(),
+  aliases: Array.isArray(character.Aliases) ? character.Aliases.filter(value => typeof value === 'string') : [],
+  role: String(character.Role || 'Character').trim(),
+  safe: String(character.SpoilerFree || '').trim(),
+  deep: String(character.Detailedinfo || '').trim(),
+  completeDeep: true,
+});
 
 function createLibrary(list = entries, details = dossiers) {
   if (!Array.isArray(list)) throw new Error('Gameshub/mlist.jsx must export an array of games.');
+  if (!Array.isArray(characterEntries)) throw new Error('Gameshub/character.jsx must export an array of characters.');
+  const charactersByGame = new Map();
+  for (const character of characterEntries) {
+    if (!character.Title || !character.Game || !character.SpoilerFree) continue;
+    const key = normalizeGameTitle(character.Game);
+    const group = charactersByGame.get(key) || [];
+    group.push(normalizeCharacter(character));
+    charactersByGame.set(key, group);
+  }
   const seen = new Set();
-  return list.map((entry, index) => {
+  const configuredEntries = list.flatMap((entry, index) =>
+    entry && typeof entry === 'object' && Object.keys(entry).length === 0 ? [] : [[entry, index]]);
+  return configuredEntries.map(([entry, index]) => {
     const title = String(entry.title || entry.name || '').trim();
     const platforms = [...new Set((Array.isArray(entry.platforms) ? entry.platforms : [entry.platform]).filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()))];
     if (!title) throw new Error(`Gameshub/mlist.jsx entry ${index + 1} needs a title.`);
@@ -18,6 +40,15 @@ function createLibrary(list = entries, details = dossiers) {
     if (entry.rawgId !== undefined && (!Number.isSafeInteger(entry.rawgId) || entry.rawgId <= 0)) throw new Error(`Invalid rawgId for ${title}. Use a positive RAWG game ID.`);
     if (entry.igdbId !== undefined && (!Number.isSafeInteger(entry.igdbId) || entry.igdbId <= 0)) throw new Error(`Invalid igdbId for ${title}. Use a positive IGDB game ID.`);
     const dossier = details.find(item => item.id === (entry.dossier || id));
+    const authoredCharacters = dossier?.characters || [];
+    const addedCharacters = [title, ...(entry.aliases || [])]
+      .flatMap(name => charactersByGame.get(normalizeGameTitle(name)) || []);
+    const characters = [...authoredCharacters];
+    const characterNames = new Set(characters.map(character => normalizeGameTitle(character.name)));
+    for (const character of addedCharacters) {
+      const key = normalizeGameTitle(character.name);
+      if (!characterNames.has(key)) { characters.push(character); characterNames.add(key); }
+    }
     const franchise = entry.franchise || 'Other';
     const fallback = { Mario: 'mario.svg', Contra: 'contra.svg', GTA: 'gta.svg' }[franchise] || 'library.svg';
     const image = entry.image || dossier?.image || fallback;
@@ -36,7 +67,7 @@ function createLibrary(list = entries, details = dossiers) {
       setting: entry.setting || dossier?.setting || 'This is a game-library entry with platform and release information. A spoiler-free setting guide has not been written yet.',
       history: entry.history || dossier?.history || 'A written development history has not been added for this entry yet.',
       timeline: entry.timeline || dossier?.timeline || (entry.year ? [[String(entry.year), title, 'First release year recorded in the library. Platforms may have released in different years or regions.']] : []),
-      characters: dossier?.characters || [],
+      characters,
       story: dossier?.story || [],
       sources: dossier?.sources || [],
     };

@@ -34,12 +34,12 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
   // Render provides its own canonical HTTPS URL, so deployments do not need
   // a manually maintained PUBLIC_ORIGIN value. Keep the explicit override for
   // custom domains and localhost for local development.
-  const origin = env.PUBLIC_ORIGIN || env.RENDER_EXTERNAL_URL || `http://localhost:${port}`;
+  const origin = (env.PUBLIC_ORIGIN || env.RENDER_EXTERNAL_URL || `http://localhost:${port}`).trim().replace(/\/+$/, '');
   const networkOrigins = env.NODE_ENV === 'production' ? [] : require('./scripts/local-network.cjs').localOrigins(port);
   if (new URL(origin).origin !== origin) throw new Error('PUBLIC_ORIGIN must be an exact origin without a trailing slash.');
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) throw new Error('Set JWT_SECRET to a random value of at least 32 characters in .env.');
   if (env.NODE_ENV === 'production' && !origin.startsWith('https://')) throw new Error('Production PUBLIC_ORIGIN must use HTTPS.');
-  if (!fs.existsSync(path.join(__dirname, 'Movieshub/client/dist/index.html'))) throw new Error('Run npm run build before starting the portfolio.');
+  if (!fs.existsSync(path.join(__dirname, 'Movieshub/client/dist/.vite/manifest.json'))) throw new Error('Run npm run build before starting the portfolio.');
 
   // One optional persistent volume, with separate files/directories for each app.
   if (env.PORTFOLIO_DATA_DIR) {
@@ -57,19 +57,22 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
   // Resolve the same mongoose instance used by Movieshub, even with existing nested installs.
   const movieRequire = createRequire(path.join(__dirname, 'Movieshub/server/package.json'));
   const mongoose = database || movieRequire('mongoose');
+  let mongoConfigured = Boolean(database);
   if (!database) {
     const mongoUri = env.MONGODB_URI?.trim();
     if (!mongoUri) {
-      throw new Error('MONGODB_URI is missing. Add it to the Render service environment (or .env locally), then restart the service.');
-    }
-    if (!/^mongodb(?:\+srv)?:\/\//i.test(mongoUri)) {
-      throw new Error('MONGODB_URI must start with mongodb:// or mongodb+srv://.');
-    }
-    try {
-      await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 15000 });
-    } catch (error) {
-      const reason = error?.message ? ` Details: ${error.message}` : '';
-      throw new Error(`Could not connect to MongoDB Atlas. Check the cluster host, database user/password, and Atlas Network Access IP allowlist. If the password contains special characters, URL-encode it.${reason}`);
+      console.warn('MONGODB_URI is not set. Starting portfolio without MongoDB (Movieshub accounts and reviews require MONGODB_URI).');
+    } else {
+      mongoConfigured = true;
+      if (!/^mongodb(?:\+srv)?:\/\//i.test(mongoUri)) {
+        throw new Error('MONGODB_URI must start with mongodb:// or mongodb+srv://.');
+      }
+      try {
+        await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 15000 });
+      } catch (error) {
+        const reason = error?.message ? ` Details: ${error.message}` : '';
+        throw new Error(`Could not connect to MongoDB Atlas. Check the cluster host, database user/password, and Atlas Network Access IP allowlist. If the password contains special characters, URL-encode it.${reason}`);
+      }
     }
   }
   let connect, shop, sprint, movies, games;
@@ -78,20 +81,39 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
     shop = require('./shopsphere/server');
     sprint = require('./sprintboard/server');
     games = require('./Gameshub/server');
+    const trustProxyHops = Number(env.TRUST_PROXY_HOPS || (env.NODE_ENV === 'production' ? 1 : 0));
+    if (trustProxyHops > 0 && !process.env.TRUST_PROXY_HOPS) process.env.TRUST_PROXY_HOPS = String(trustProxyHops);
     movies = require('./Movieshub/server/app').createApp({ database: mongoose, allowedOrigins: networkOrigins,
-      env: { ...env, CLIENT_ORIGIN: origin, MOVIESHUB_BASE_PATH: '/movieshub' } });
+      env: { ...env, CLIENT_ORIGIN: origin, MOVIESHUB_BASE_PATH: '/movieshub', ...(trustProxyHops > 0 ? { TRUST_PROXY_HOPS: String(trustProxyHops) } : {}) } });
 
     const app = express();
     app.disable('x-powered-by');
+    if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
     app.use((req, res, next) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      if (env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       // A browser refresh should always pick up local edits and the latest SPA entry.
       if (process.env.NODE_ENV !== 'production' && req.method === 'GET') res.set('Cache-Control', 'no-store');
       next();
     });
-    app.get('/healthz', (req, res) => res.status(mongoose.connection.readyState === 1 ? 200 : 503)
-      .json({ status: mongoose.connection.readyState === 1 ? 'ok' : 'unavailable', projects: 5 }));
+    app.get('/healthz', (req, res) => {
+      const dbReady = mongoose.connection.readyState === 1;
+      const healthy = mongoConfigured ? dbReady : true;
+      res.status(healthy ? 200 : 503).json({
+        status: healthy ? 'ok' : 'unavailable',
+        database: mongoConfigured ? (dbReady ? 'connected' : 'disconnected') : 'unconfigured',
+        projects: 5,
+      });
+    });
     app.get('/portfolio-app.js', (req, res) => res.sendFile(path.join(__dirname, 'portfolio-app.js')));
+    let cachedMovieEntry = null;
     app.get('/movieshub/portfolio-entry.json', (req, res) => {
+      if (env.NODE_ENV === 'production' && cachedMovieEntry) {
+        res.set('Cache-Control', 'public, max-age=300');
+        return res.json(cachedMovieEntry);
+      }
       const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'Movieshub/client/dist/.vite/manifest.json'), 'utf8'));
       const entry = manifest['src/portfolio.jsx'];
       const css = new Set();
@@ -104,7 +126,12 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
         for (const imported of chunk?.imports || []) collect(imported);
       }
       collect('src/portfolio.jsx');
-      res.json({ entry: `/movieshub/${entry.file}`, css: [...css] });
+      const payload = { entry: `/movieshub/${entry.file}`, css: [...css] };
+      if (env.NODE_ENV === 'production') {
+        cachedMovieEntry = payload;
+        res.set('Cache-Control', 'public, max-age=300');
+      }
+      res.json(payload);
     });
     const routes = [
       ['/connecthub', connect.app],
@@ -129,9 +156,11 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
     }
     // Explicit public files only: never expose repositories, secrets or databases.
     app.get(['/', '/index.html'], (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
-    app.get('/ankit-professional.png', (req, res) => res.sendFile(path.join(__dirname, 'ankit-professional.png')));
-    app.use('/icons', express.static(path.join(__dirname, 'icons'), { index: false, dotfiles: 'deny' }));
-    app.use('/assets/projects', express.static(path.join(__dirname, 'assets/projects'), { index: false, dotfiles: 'deny' }));
+    const staticMaxAge = env.NODE_ENV === 'production' ? '7d' : 0;
+    app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'icons/main.png'), { maxAge: staticMaxAge }));
+    app.get('/ankit-professional.png', (req, res) => res.sendFile(path.join(__dirname, 'ankit-professional.png'), { maxAge: staticMaxAge }));
+    app.use('/icons', express.static(path.join(__dirname, 'icons'), { index: false, dotfiles: 'deny', maxAge: staticMaxAge }));
+    app.use('/assets/projects', express.static(path.join(__dirname, 'assets/projects'), { index: false, dotfiles: 'deny', maxAge: staticMaxAge }));
     app.use((req, res) => res.status(404).send('Page not found.'));
     const server = http.createServer(app);
     connect.io.path('/connecthub/socket.io');
@@ -143,14 +172,14 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
       if (server.listening) await new Promise(resolve => server.close(resolve));
       connect.db.close(); shop.db.close(); sprint.db.close();
       games.db.close();
-      if (!database) await mongoose.disconnect();
+      if (!database && mongoConfigured) await mongoose.disconnect();
     }
     return { server, close, origin, networkOrigins };
   } catch (error) {
     movies?.catalogue.stop();
     connect?.io.close(); connect?.db.close(); shop?.db.close(); sprint?.db.close();
     games?.db.close();
-    if (!database) await mongoose.disconnect();
+    if (!database && mongoConfigured) await mongoose.disconnect();
     throw error;
   }
 }

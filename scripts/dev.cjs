@@ -16,6 +16,8 @@ const watchers = [];
 const watchedDirectories = new Set();
 let child = null;
 let restartTimer = null;
+let retryTimer = null;
+let startupRetries = 0;
 let restartAfterExit = false;
 let stopping = false;
 
@@ -70,13 +72,20 @@ function startServer() {
   if (stopping) return;
   console.log('\nStarting portfolio server...');
   child = spawn(process.execPath, ['server.js'], { cwd: root, env: process.env, stdio: 'inherit' });
+  const startedChild = child;
+  const stableTimer = setTimeout(() => { if (child === startedChild) startupRetries = 0; }, 5000);
   child.on('error', error => console.error(`Could not start portfolio server: ${error.message}`));
   child.on('exit', (code, signal) => {
+    clearTimeout(stableTimer);
     child = null;
     if (stopping) return;
     if (restartAfterExit) {
       restartAfterExit = false;
       startServer();
+    } else if (code !== 0 && startupRetries < 3) {
+      startupRetries++;
+      console.warn(`Portfolio server exited unexpectedly; retrying (${startupRetries}/3)...`);
+      retryTimer = setTimeout(startServer, 750);
     } else {
       console.log(`Portfolio server stopped${signal ? ` (${signal})` : ` (exit ${code})`}. Save a source file to start it again.`);
     }
@@ -85,21 +94,24 @@ function startServer() {
 
 function scheduleRestart(relativePath) {
   clearTimeout(restartTimer);
+  clearTimeout(retryTimer);
   restartTimer = setTimeout(() => {
     console.log(`\nChange detected: ${relativePath}`);
+    startupRetries = 0;
     restartAfterExit = true;
     if (child) child.kill('SIGINT');
     else {
       restartAfterExit = false;
       startServer();
     }
-  }, 300);
+  }, 800);
 }
 
 function stop() {
   if (stopping) return;
   stopping = true;
   clearTimeout(restartTimer);
+  clearTimeout(retryTimer);
   for (const watcher of watchers) watcher.close();
   if (child) child.kill('SIGINT');
   else process.exit(0);
