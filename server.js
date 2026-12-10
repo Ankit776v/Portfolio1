@@ -59,9 +59,8 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
   const mongoose = database || movieRequire('mongoose');
   let mongoConfigured = Boolean(database);
   if (!database) {
-    const mongoUri = process.env.MONGODB_URI;
+    const mongoUri = env.MONGODB_URI?.trim();
     if (!mongoUri) {
-<<<<<<< HEAD
       console.warn('MONGODB_URI is not set. Starting portfolio without MongoDB (Movieshub accounts and reviews require MONGODB_URI).');
     } else {
       mongoConfigured = true;
@@ -74,19 +73,6 @@ async function createPortfolio({ database, env = process.env, startCatalogue = t
         const reason = error?.message ? ` Details: ${error.message}` : '';
         throw new Error(`Could not connect to MongoDB Atlas. Check the cluster host, database user/password, and Atlas Network Access IP allowlist. If the password contains special characters, URL-encode it.${reason}`);
       }
-=======
-      console.error("MONGODB_URI is missing.");
-      process.exit(1);
-    }
-    if (!/^mongodb(?:\+srv)?:\/\//i.test(mongoUri)) {
-      throw new Error('MONGODB_URI must start with mongodb:// or mongodb+srv://.');
-    }
-    try {
-      await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 15000 });
-    } catch (error) {
-      const reason = error?.message? ` Details: ${error.message}` : '';
-      throw new Error(`Could not connect to MongoDB Atlas. Check the cluster host, database user/password, and Atlas Network Access IP allowlist. If the password contains special characters, URL-encode it.${reason}`);
->>>>>>> e0c9c7cf26c32fdb168c03a57614926418ef7710
     }
   }
   let connect, shop, sprint, movies, games;
