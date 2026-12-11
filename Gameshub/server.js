@@ -6,7 +6,29 @@ require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const igdb = require('./igdb.cjs').createIGDB();
 // rawg initialized below with SQLite cache
 const { DatabaseSync } = require('node:sqlite');
-const catalogue = require('./library.cjs').createLibrary();
+const librarySources = ['mlist.jsx', 'catalogue.json', 'identities.json', 'character.jsx'];
+let catalogue = require('./library.cjs').createLibrary();
+let catalogueSourceStats = new Map(librarySources.map(source => [source, fs.statSync(path.join(__dirname, source))]));
+function refreshCatalogue() {
+  const nextStats = new Map(librarySources.map(source => [source, fs.statSync(path.join(__dirname, source))]));
+  const changed = librarySources.some(source => {
+    const previous = catalogueSourceStats.get(source), next = nextStats.get(source);
+    return next.mtimeMs !== previous.mtimeMs || next.size !== previous.size;
+  });
+  if (!changed) return;
+  for (const modulePath of [...librarySources.map(source => `./${source}`), './library.cjs']) {
+    delete require.cache[require.resolve(modulePath)];
+  }
+  const nextCatalogue = require('./library.cjs').createLibrary();
+  catalogue = nextCatalogue;
+  catalogueSourceStats = nextStats;
+}
+function catalogueRevision() {
+  return librarySources.map(source => {
+    const stat = catalogueSourceStats.get(source);
+    return `${source}:${stat.mtimeMs}:${stat.size}`;
+  }).join('|');
+}
 function applyMetadata(item, metadata) {
   if (!metadata) return;
   if (metadata.platforms.length) item.platforms = metadata.platforms;
@@ -73,6 +95,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.use('/api', (req, res, next) => {
+  try { refreshCatalogue(); next(); }
+  catch (error) { next(error); }
+});
 const modes = new Set(['spoiler-free', 'deep-dive']);
 const buckets = new Map();
 function game(req, res, next) {
@@ -91,7 +117,8 @@ const summary = item => ({ id: item.id, title: item.title, year: item.year, deve
   tagline: item.tagline, image: /^https:\/\//i.test(item.image) ? item.image : `/gameshub/images/${item.image}`, accent: item.accent,
   characters: item.characters.length, chapters: item.story.length });
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
-app.get('/api/games', (req, res) => res.json({ games: catalogue.map(summary), igdb: { configured: igdb.configured }, rawg: { configured: rawg.configured } }));
+app.get('/api/catalogue-version', (req, res) => res.json({ revision: catalogueRevision() }));
+app.get('/api/games', (req, res) => res.json({ games: catalogue.map(summary), revision: catalogueRevision(), igdb: { configured: igdb.configured }, rawg: { configured: rawg.configured } }));
 const upstream = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { res.status([400,429,503].includes(error.status) ? error.status : 502).json({ error: error.status ? error.message : 'IGDB is temporarily unavailable.' }); }

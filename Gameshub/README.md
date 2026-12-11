@@ -1,6 +1,6 @@
 # Simple editable library
 
-`mlist.jsx` now needs only `{ title: "My Game", year: 2024, franchise: "My Series" }`. Restart after editing. IGDB supplies platforms, genres, developers and release details automatically; RAWG supplies artwork and screenshots. Metadata loads progressively into library cards, search and filters. Missing or ambiguous matches retain the local title/year/franchise, with unknown metadata left empty. A first-release year gives the best match.
+`mlist.jsx` now needs only `{ title: "My Game", year: 2024, franchise: "My Series" }`. The combined Portfolio reloads changed library data automatically; an open Gameshub page checks for updates every 30 seconds. IGDB supplies platforms, genres, developers and release details automatically; RAWG supplies artwork and screenshots. Metadata loads progressively into library cards, search and filters. Missing or ambiguous matches retain the local title/year/franchise, with unknown metadata left empty. A first-release year gives the best match.
 
 Internal IDs are generated automatically from title and year. `identities.json` preserves existing IDs for saved links, discussions, bookmarks and missions; do not edit it during normal library updates. Authored story guides remain in `catalogue.json`. API keys remain in `.env`. Older examples below showing extra fields or provider IDs are optional advanced formats; none are required in `mlist.jsx`.
 

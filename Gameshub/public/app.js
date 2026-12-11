@@ -8,6 +8,7 @@ export function mountProject(document) {
   root.addEventListener('load',event=>{if(event.target instanceof HTMLImageElement)event.target.classList.remove('gh-image-loading')},true);
   root.addEventListener('error',event=>{const img=event.target;if(!(img instanceof HTMLImageElement))return;img.classList.remove('gh-image-loading');if(!img.dataset.fallback){img.dataset.fallback='true';img.classList.add('gh-image-loading');img.src=`${BASE}/images/library.svg`}},true);
   const state = { games: [], game: null, id: null, character: null, section: 'world', mode: 'spoiler-free', query: '', genre: 'All', franchise: 'All', platform: 'All', sort: 'year-asc', page: 1, communityBrowse: false, threads: [], loading: false, error: '', dialog: false, replyTo: null };
+  let catalogueRevision = '', cataloguePoll = null, catalogueCheckInFlight = false;
   let featuredId = 'portal-2';
   let igdbEnabled = false, rawgEnabled = false, enrichmentTimer;
   const prefKey='gameshub-preferences-v2';
@@ -299,9 +300,12 @@ export function mountProject(document) {
       }catch{/* Keep the editable library usable while the provider is unavailable. */}
     }
   }
-  async function loadLibrary(){try{const data=await api('/games');state.games=data.games;igdbEnabled=Boolean(data.igdb?.configured);rawgEnabled=Boolean(data.rawg?.configured);state.error='';route();if(igdbEnabled)hydrateMetadata()}catch(error){state.error=error.message;render()}}
-  render();loadLibrary();refreshPersonal();
-  return {route,deactivate(){closeDialog()},destroy(){metadataGeneration++;clearTimeout(enrichmentTimer);sequence++;discussionSequence++;closeDialog()}};
+  async function loadLibrary(){try{const data=await api('/games');const changed=Boolean(catalogueRevision&&data.revision&&catalogueRevision!==data.revision);catalogueRevision=data.revision||catalogueRevision;state.games=data.games;igdbEnabled=Boolean(data.igdb?.configured);rawgEnabled=Boolean(data.rawg?.configured);state.error='';route();if(changed&&state.id)loadGame(state.id,state.mode);if(igdbEnabled)hydrateMetadata()}catch(error){state.error=error.message;render()}}
+  async function checkCatalogue(){if(catalogueCheckInFlight)return;catalogueCheckInFlight=true;try{const data=await api('/catalogue-version');if(data.revision&&catalogueRevision&&data.revision!==catalogueRevision)await loadLibrary()}catch{}finally{catalogueCheckInFlight=false}}
+  function startCataloguePolling(){if(!cataloguePoll)cataloguePoll=setInterval(checkCatalogue,30000)}
+  function stopCataloguePolling(){clearInterval(cataloguePoll);cataloguePoll=null}
+  render();loadLibrary();refreshPersonal();startCataloguePolling();
+  return {route,activate(){loadLibrary();refreshPersonal();startCataloguePolling()},deactivate(){stopCataloguePolling();closeDialog()},destroy(){stopCataloguePolling();metadataGeneration++;clearTimeout(enrichmentTimer);sequence++;discussionSequence++;closeDialog()}};
 }
 if(!document.documentElement.hasAttribute('data-portfolio-spa')){
   const project=mountProject(document);window.addEventListener('popstate',project.route);window.addEventListener('hashchange',project.route);
