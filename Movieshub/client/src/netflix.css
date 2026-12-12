@@ -62,7 +62,7 @@ body>.App .Navbar,#root>.App .Navbar{top:0}
 .App .live-movie-row{gap:10px;padding:12px 0 18px;scroll-snap-type:x proximity;scrollbar-width:none}
 .App .live-movie-row>a{flex:0 0 174px;min-width:0;scroll-snap-align:start;transition:transform .22s ease;transform-origin:center center}
 .App .live-movie-row>a:hover,.App .live-movie-row>a:focus-visible{transform:translateY(-5px);z-index:2}
-.App .live-movie-row .card,.App .cards .card{display:flex;flex-direction:column;position:relative;border:0;background:#1f1f1f;border-radius:5px;overflow:hidden;margin:0;width:94%;height: auto;aspect-ratio:auto;box-shadow:none;gap:0}
+.App .live-movie-row .card,.App .cards .card{display:flex;flex-direction:column;position:relative;border:0;background:#1f1f1f;border-radius:5px;overflow:hidden;margin:0;width:90%;height: auto;aspect-ratio:auto;box-shadow:none;gap:0}
 .App .live-movie-row .cardimg,.App .cards .cardimg{width:100%;height:auto;aspect-ratio:2/3;flex-shrink:0;object-fit:cover;border-radius:0;transition:filter .2s}
 .App .live-movie-row .cardimg{height:261px;flex-basis:261px;aspect-ratio:auto}
 .App .card:hover .cardimg{filter:brightness(.85)}
@@ -74,7 +74,7 @@ body>.App .Navbar,#root>.App .Navbar{top:0}
 .App .movie-row-arrow:disabled{opacity:.18;cursor:default}
 .App .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;padding:20px 0;width:100%;align-items:start}
 .App .cards>a{min-width:0;width:100%}
-.App .HomeMovie .cards{grid-template-columns:repeat(auto-fill,167px);justify-content:start;align-items:stretch}
+.App .HomeMovie .cards{grid-template-columns:repeat(auto-fill,160px);justify-content:start;align-items:stretch}
 .App .HomeMovie .cards>a{width:174px}
 .App .HomeMovie .cards .card{height:328px;aspect-ratio:auto}
 .App .HomeMovie .cards .cardimg{width:174px;height:261px;aspect-ratio:auto;flex:0 0 261px}
