@@ -74,7 +74,7 @@ body>.App .Navbar,#root>.App .Navbar{top:0}
 .App .movie-row-arrow:disabled{opacity:.18;cursor:default}
 .App .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;padding:20px 0;width:100%;align-items:start}
 .App .cards>a{min-width:0;width:100%}
-.App .HomeMovie .cards{grid-template-columns:repeat(auto-fill,193px);justify-content:start;align-items:stretch}
+.App .HomeMovie .cards{grid-template-columns:repeat(auto-fill,179px);justify-content:start;align-items:stretch}
 .App .HomeMovie .cards>a{width:174px}
 .App .HomeMovie .cards .card{height:328px;aspect-ratio:auto}
 .App .HomeMovie .cards .cardimg{width:174px;height:261px;aspect-ratio:auto;flex:0 0 261px}
