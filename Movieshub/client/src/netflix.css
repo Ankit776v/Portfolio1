@@ -160,3 +160,6 @@ body>.App .Navbar,#root>.App .Navbar{top:0}
 @media(min-width:601px) and (max-width:760px) and (orientation:portrait){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}}
 @media(max-width:900px) and (orientation:landscape){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.App .cards .card span,.App .HomeMovie .cards .card span{font-size:11px;padding:8px}}
 @media(min-width:720px) and (max-width:900px) and (orientation:landscape){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}}
+
+/* Guard against narrow-phone overflow while preserving two portrait cards and four/five landscape cards. */
+.App,.App main,.App .HomeMovie{min-width:0;max-width:100%}.App .cards,.App .HomeMovie .cards{min-width:0}.App .cards>a,.App .HomeMovie .cards>a{min-width:0;max-width:100%}

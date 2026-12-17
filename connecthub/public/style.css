@@ -3,3 +3,7 @@
 /* Live unread counters on header and sidebar */
 .unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#e83c5b;color:white;font-size:11px;font-weight:800;line-height:1;vertical-align:middle;margin-left:5px;box-shadow:0 2px 6px #e83c5b35}
 .unread-badge[hidden]{display:none!important}
+
+/* Small-screen layout refinements */
+@media(max-width:700px){html,body{max-width:100%;overflow-x:hidden}.top{min-width:0;gap:7px}.topnav{min-width:0;max-width:52vw;overflow-x:auto;scrollbar-width:none}.topnav::-webkit-scrollbar{display:none}.topnav button{white-space:nowrap;flex:0 0 auto}.layout{width:100%;padding:0 12px}.message-layout{grid-template-columns:minmax(78px,28%) minmax(0,1fr)}.chat-scroll{height:min(55vh,390px)}.bubble{max-width:90%;overflow-wrap:anywhere}.composer,.post,.panel{min-width:0;padding:15px}.post-img{max-height: min(65vh,420px)}}
+@media(max-width:380px){.topnav button{padding:7px 6px;font-size:10px}.brand{font-size:18px}.message-layout{grid-template-columns:72px minmax(0,1fr)}.chat-person{padding:8px 4px;font-size:10px}}

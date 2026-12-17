@@ -39,3 +39,7 @@
 
 .gh-story-copy{display:grid;gap:18px;max-width:920px;margin:26px 0 42px}.gh-story-copy p{color:#b4b4bf;font-size:15px;line-height:1.95;white-space:pre-line;overflow-wrap:anywhere}
 
+
+/* Prevent mobile navigation and catalogue content from forcing page overflow. */
+@media(max-width:760px){.gh-nav{min-width:0}.gh-nav nav{min-width:0;max-width:55vw;overflow-x:auto;scrollbar-width:none}.gh-nav nav::-webkit-scrollbar{display:none}.gh-nav nav button{white-space:nowrap;flex:0 0 auto}.gh-game-grid{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}.gh-game-card,.gh-card-info{min-width:0}.gh-card-info h3,.gh-card-info>p{overflow-wrap:anywhere}.gh-dossier,.gh-library,.gh-hero{min-width:0;max-width:100%;overflow-x:clip}}
+@media(max-width:380px){.gh-brand{font-size:15px}.gh-nav{gap:8px}.gh-nav nav{max-width:53vw;gap:8px}.gh-nav nav button{font-size:9px}.gh-game-grid{gap:20px 10px}.gh-card-info h3{font-size:13px}}
