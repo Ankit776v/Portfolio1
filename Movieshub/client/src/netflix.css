@@ -161,5 +161,9 @@ body>.App .Navbar,#root>.App .Navbar{top:0}
 @media(max-width:900px) and (orientation:landscape){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.App .cards .card span,.App .HomeMovie .cards .card span{font-size:11px;padding:8px}}
 @media(min-width:720px) and (max-width:900px) and (orientation:landscape){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}}
 
+/* Keep TMDB's title backdrop static across the entire viewport on every device. */
+.App .movie-page{position:relative;isolation:isolate;min-height:100vh;min-height:100dvh;width:100%;background:none!important}
+.App .movie-page::before{content:"";position:fixed;inset:0;z-index:-1;width:100vw;height:100vh;height:100dvh;pointer-events:none;background-image:linear-gradient(rgba(7,7,10,.6),rgba(7,7,10,.94)),var(--movie-backdrop,none);background-position:center center;background-size:cover;background-repeat:no-repeat}
+
 /* Guard against narrow-phone overflow while preserving two portrait cards and four/five landscape cards. */
 .App,.App main,.App .HomeMovie{min-width:0;max-width:100%}.App .cards,.App .HomeMovie .cards{min-width:0}.App .cards>a,.App .HomeMovie .cards>a{min-width:0;max-width:100%}

@@ -633,15 +633,12 @@ function Page() {
         }
     }
 
-    const backdropUrl = movie?.back_poster ? `${TMDB_IMAGE_BASE_URL}${movie.back_poster}` : tmdbMovie?.backdrop_path ? `${TMDB_IMAGE_BASE_URL}${tmdbMovie.backdrop_path}` : null;
+    const backdropPath = tmdbMovie?.backdrop_path || movie?.back_poster;
+    const backdropUrl = backdropPath ? `${TMDB_IMAGE_BASE_URL}${backdropPath}` : null;
 
-    const pageStyle = backdropUrl
-        ? {
-            backgroundImage: `linear-gradient(rgba(7, 7, 10, 0.6), rgba(7, 7, 10, 0.94)), url("${backdropUrl}")`,
-        }
-        : {
-            background: "transparent",
-        };
+    const pageStyle = {
+        "--movie-backdrop": backdropUrl ? `url("${backdropUrl}")` : "none",
+    };
 
     if (!movie) {
         return (
