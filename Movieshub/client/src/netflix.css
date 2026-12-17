@@ -150,3 +150,13 @@ body>.App .Navbar,#root>.App .Navbar{top:0}
 @media(max-width:650px){.App .season-browser{padding:8px 12px 20px}.App .season-tabs{gap:23px}.App .season-tabs [role=tab]{font-size:14px}.App .season-episode-row{grid-template-columns:1fr;gap:8px}.App .season-episode{grid-template-columns:minmax(105px,34%) minmax(0,1fr);gap:14px}.App .season-episode-copy{padding:0}.App .season-episode-copy h3{font-size:14px;margin-bottom:5px}.App .season-episode-meta{font-size:11px;margin-bottom:7px}.App .season-episode-overview{font-size:12px;display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.App .season-episode-list{gap:22px}}
 
 .App .brand-movies{color:#398bff}.App .brand-hub{color:#fff}.App .movie-wordmark:hover .brand-movies{color:#70aaff}
+
+/* Keep catalogue cards fluid across phone, tablet, and desktop widths. */
+.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:clamp(8px,1.6vw,16px);align-items:stretch}
+.App .cards>a,.App .HomeMovie .cards>a{width:100%;min-width:0}
+.App .cards .card,.App .HomeMovie .cards .card{width:100%;height:auto;min-width:0}
+.App .cards .cardimg,.App .HomeMovie .cards .cardimg{width:100%;height:auto;aspect-ratio:2/3;flex:0 0 auto;object-fit:cover}
+@media(max-width:600px) and (orientation:portrait){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 0}.App .cards .card span,.App .HomeMovie .cards .card span{flex-basis:44px;height:44px;min-height:44px;padding:8px;font-size:11px;line-height:1.35}.App .HomeMovie .cards .card small.release-date{flex-basis:19px;height:19px;padding:0 8px 6px;font-size:9px}}
+@media(min-width:601px) and (max-width:760px) and (orientation:portrait){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}}
+@media(max-width:900px) and (orientation:landscape){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.App .cards .card span,.App .HomeMovie .cards .card span{font-size:11px;padding:8px}}
+@media(min-width:720px) and (max-width:900px) and (orientation:landscape){.App .cards,.App .HomeMovie .cards{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}}
